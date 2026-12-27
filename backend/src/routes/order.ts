@@ -9,6 +9,7 @@ import {
     updateOrder,
 } from '../controllers/order'
 import { roleGuardMiddleware } from '../middlewares/auth'
+import listLimit from '../middlewares/list-limit'
 import {
     validateOrderBody,
     validateOrderNumber,
@@ -24,10 +25,11 @@ orderRouter.post('/', validateOrderBody, createOrder)
 orderRouter.get(
     '/all',
     roleGuardMiddleware(Role.Admin),
+    listLimit,
     validateOrderList,
     getOrders
 )
-orderRouter.get('/all/me', validateOrderList, getOrdersCurrentUser)
+orderRouter.get('/all/me', listLimit, validateOrderList, getOrdersCurrentUser)
 orderRouter.get(
     '/:orderNumber',
     roleGuardMiddleware(Role.Admin),

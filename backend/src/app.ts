@@ -25,8 +25,8 @@ app.use(
 )
 app.use(
     rateLimit({
-        windowMs: Number(process.env.RATE_LIMIT_DURATION || 60) * 1000,
-        limit: Number(process.env.RATE_LIMIT_POINTS || 120),
+        windowMs: 60_000,
+        limit: 120,
         standardHeaders: true,
         legacyHeaders: false,
         message: { message: 'Слишком много запросов' },

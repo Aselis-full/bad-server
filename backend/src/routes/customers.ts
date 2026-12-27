@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import listLimit from '../middlewares/list-limit'
 import {
     deleteCustomer,
     getCustomerById,
@@ -13,7 +14,7 @@ import {
 
 const customerRouter = Router()
 
-customerRouter.get('/', validateCustomerList, getCustomers)
+customerRouter.get('/', listLimit, validateCustomerList, getCustomers)
 customerRouter.get('/:id', validateId, getCustomerById)
 customerRouter.patch('/:id', validateId, validateProfile, updateCustomer)
 customerRouter.delete('/:id', validateId, deleteCustomer)
