@@ -58,7 +58,7 @@ class Api {
     private getCsrfToken() {
         if (!this.csrfRequest) {
             this.csrfRequest = this.request<{ csrfToken: string }>(
-                '/auth/csrf',
+                '/auth/csrf-token',
                 { method: 'GET' }
             )
                 .then(({ csrfToken }) => csrfToken)

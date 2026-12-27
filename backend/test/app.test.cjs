@@ -12,7 +12,7 @@ before(async () => {
 after(() => server.close())
 
 test('выдаёт CSRF-токен и проверяет его до обработки формы', async () => {
-    const response = await fetch(url + '/auth/csrf')
+    const response = await fetch(url + '/auth/csrf-token')
     const { csrfToken } = await response.json()
     const cookie = response.headers.get('set-cookie').split(';')[0]
     assert.ok(csrfToken)

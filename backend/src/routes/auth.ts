@@ -19,7 +19,7 @@ import { issueCsrf } from '../middlewares/csrf'
 
 const authRouter = Router()
 
-authRouter.get('/csrf', issueCsrf)
+authRouter.get('/csrf-token', issueCsrf)
 authRouter.get('/user', auth, getCurrentUser)
 authRouter.patch('/me', auth, validateProfile, updateCurrentUser)
 authRouter.get('/user/roles', auth, getCurrentUserRoles)

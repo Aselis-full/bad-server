@@ -3,7 +3,7 @@ import { Request, Response, NextFunction } from 'express'
 import { REFRESH_TOKEN } from '../config'
 import ForbiddenError from '../errors/forbidden-error'
 
-const cookie = 'csrf'
+const cookie = '_csrf'
 export const issueCsrf = (req: Request, res: Response) => {
     const token = req.signedCookies[cookie] || randomBytes(32).toString('hex')
     res.cookie(cookie, token, { ...REFRESH_TOKEN.cookie.options, signed: true })
