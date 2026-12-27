@@ -8,6 +8,7 @@ import {
 import auth, { roleGuardMiddleware } from '../middlewares/auth'
 import {
     validateObjId,
+    validateProductList,
     validateProductBody,
     validateProductUpdateBody,
 } from '../middlewares/validations'
@@ -15,7 +16,7 @@ import { Role } from '../models/user'
 
 const productRouter = Router()
 
-productRouter.get('/', getProducts)
+productRouter.get('/', validateProductList, getProducts)
 productRouter.post(
     '/',
     auth,
