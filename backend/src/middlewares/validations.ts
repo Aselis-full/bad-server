@@ -28,6 +28,10 @@ const pagination = {
 }
 const filters = {
     ...pagination,
+    limit: Joi.number()
+        .integer()
+        .min(1)
+        .custom((value: number) => Math.min(value, 10)),
     search: Joi.string().trim().max(100).allow(''),
     sortOrder: Joi.string().valid('asc', 'desc'),
     totalAmountFrom: money,

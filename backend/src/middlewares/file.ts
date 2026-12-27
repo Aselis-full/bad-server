@@ -4,7 +4,7 @@ import BadRequestError from '../errors/bad-request-error'
 
 const fileMiddleware: RequestHandler = (req, res, next) => {
     const invalid = new BadRequestError(
-        'Нужен один файл PNG, JPEG или GIF до 5 МБ'
+        'Нужен один файл PNG, JPEG или GIF размером от 2 КиБ до 5 МиБ'
     )
     if (!req.is('multipart/form-data')) return next(invalid)
     let parser: ReturnType<typeof Busboy>
@@ -48,8 +48,10 @@ const fileMiddleware: RequestHandler = (req, res, next) => {
         rejected = true
     })
     parser.once('close', () => {
-        if (rejected || !name || !chunks.length) return next(invalid)
-        res.locals.upload = { name, data: Buffer.concat(chunks) }
+        if (rejected || !name) return next(invalid)
+        const data = Buffer.concat(chunks)
+        if (data.length < 2048) return next(invalid)
+        res.locals.upload = { name, data }
         return next()
     })
     req.pipe(parser)
