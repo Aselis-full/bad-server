@@ -1,56 +1,59 @@
-import { Request, Express } from 'express'
-import multer, { FileFilterCallback } from 'multer'
-import { mkdirSync } from 'fs'
-import { join } from 'path'
+import Busboy from 'busboy'
+import { RequestHandler } from 'express'
+import BadRequestError from '../errors/bad-request-error'
 
-type DestinationCallback = (error: Error | null, destination: string) => void
-type FileNameCallback = (error: Error | null, filename: string) => void
-
-const storage = multer.diskStorage({
-    destination: (
-        _req: Request,
-        _file: Express.Multer.File,
-        cb: DestinationCallback
-    ) => {
-        const destinationPath = join(
-            __dirname,
-            process.env.UPLOAD_PATH_TEMP
-                ? `../public/${process.env.UPLOAD_PATH_TEMP}`
-                : '../public'
-        )
-
-        mkdirSync(destinationPath, { recursive: true })
-
-        cb(null, destinationPath)
-    },
-
-    filename: (
-        _req: Request,
-        file: Express.Multer.File,
-        cb: FileNameCallback
-    ) => {
-        cb(null, file.originalname)
-    },
-})
-
-const types = [
-    'image/png',
-    'image/jpg',
-    'image/jpeg',
-    'image/gif',
-    'image/svg+xml',
-]
-
-const fileFilter = (
-    _req: Request,
-    file: Express.Multer.File,
-    cb: FileFilterCallback
-) => {
-    if (!types.includes(file.mimetype)) {
-        return cb(null, false)
+const fileMiddleware: RequestHandler = (req, res, next) => {
+    const invalid = new BadRequestError(
+        'Нужен один файл PNG, JPEG или GIF размером от 2 КиБ до 5 МиБ'
+    )
+    if (!req.is('multipart/form-data')) return next(invalid)
+    let parser: ReturnType<typeof Busboy>
+    try {
+        parser = Busboy({
+            headers: req.headers,
+            limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
+        })
+    } catch {
+        return next(invalid)
     }
-
-    return cb(null, true)
+    const chunks: Buffer[] = []
+    let name = ''
+    let rejected = false
+    parser.on('file', (field, stream, info) => {
+        name = info.filename || ''
+        if (
+            field !== 'file' ||
+            name.length > 120 ||
+            !['image/png', 'image/jpeg', 'image/gif'].includes(info.mimeType)
+        ) {
+            rejected = true
+            stream.resume()
+            return
+        }
+        stream.on('limit', () => {
+            rejected = true
+        })
+        stream.on('data', (chunk) => chunks.push(chunk))
+        stream.on('error', () => {
+            rejected = true
+        })
+    })
+    parser.on('filesLimit', () => {
+        rejected = true
+    })
+    parser.on('fieldsLimit', () => {
+        rejected = true
+    })
+    parser.once('error', () => {
+        rejected = true
+    })
+    parser.once('close', () => {
+        if (rejected || !name) return next(invalid)
+        const data = Buffer.concat(chunks)
+        if (data.length < 2048) return next(invalid)
+        res.locals.upload = { name, data }
+        return next()
+    })
+    req.pipe(parser)
 }
-
-export default multer({ storage, fileFilter })
+export default fileMiddleware

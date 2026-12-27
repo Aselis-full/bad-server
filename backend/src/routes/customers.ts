@@ -1,17 +1,22 @@
 import { Router } from 'express'
+import listLimit from '../middlewares/list-limit'
 import {
     deleteCustomer,
     getCustomerById,
     getCustomers,
     updateCustomer,
 } from '../controllers/customers'
-import auth from '../middlewares/auth'
+import {
+    validateCustomerList,
+    validateId,
+    validateProfile,
+} from '../middlewares/validations'
 
 const customerRouter = Router()
 
-customerRouter.get('/', auth, getCustomers)
-customerRouter.get('/:id', auth, getCustomerById)
-customerRouter.patch('/:id', auth, updateCustomer)
-customerRouter.delete('/:id', auth, deleteCustomer)
+customerRouter.get('/', listLimit, validateCustomerList, getCustomers)
+customerRouter.get('/:id', validateId, getCustomerById)
+customerRouter.patch('/:id', validateId, validateProfile, updateCustomer)
+customerRouter.delete('/:id', validateId, deleteCustomer)
 
 export default customerRouter

@@ -53,21 +53,39 @@ class Api {
                   )
     }
 
-    protected async request<T>(endpoint: string, options: RequestInit) {
-        try {
-            const res = await fetch(`${this.baseUrl}${endpoint}`, {
-                ...this.options,
-                ...options,
-            })
-            return await this.handleResponse<T>(res)
-        } catch (error) {
-            return Promise.reject(error)
+    private csrfRequest?: Promise<string>
+
+    private getCsrfToken() {
+        if (!this.csrfRequest) {
+            this.csrfRequest = this.request<{ csrfToken: string }>(
+                '/auth/csrf-token',
+                { method: 'GET' }
+            )
+                .then(({ csrfToken }) => csrfToken)
+                .finally(() => {
+                    this.csrfRequest = undefined
+                })
         }
+        return this.csrfRequest
+    }
+
+    protected async request<T>(endpoint: string, options: RequestInit) {
+        const headers = new Headers(options.headers)
+        if (options.method && options.method !== 'GET') {
+            headers.set('X-CSRF-Token', await this.getCsrfToken())
+        }
+        const res = await fetch(`${this.baseUrl}${endpoint}`, {
+            ...this.options,
+            ...options,
+            credentials: 'include',
+            headers,
+        })
+        return await this.handleResponse<T>(res)
     }
 
     private refreshToken = () => {
         return this.request<UserResponseToken>('/auth/token', {
-            method: 'GET',
+            method: 'POST',
             credentials: 'include',
         })
     }
@@ -79,6 +97,13 @@ class Api {
         try {
             return await this.request<T>(endpoint, options)
         } catch (error) {
+            if (
+                !error ||
+                typeof error !== 'object' ||
+                !('statusCode' in error) ||
+                error.statusCode !== 401
+            )
+                throw error
             const refreshData = await this.refreshToken()
             if (!refreshData.success) {
                 return Promise.reject(refreshData)
@@ -293,13 +318,12 @@ export class WebLarekAPI extends Api implements IWebLarekAPI {
 
     logoutUser = () => {
         return this.request<ServerResponse<unknown>>('/auth/logout', {
-            method: 'GET',
+            method: 'POST',
             credentials: 'include',
         })
     }
 
     createProduct = (data: Omit<IProduct, '_id'>) => {
-        console.log(data)
         return this.requestWithRefresh<IProduct>('/product', {
             method: 'POST',
             body: JSON.stringify(data),

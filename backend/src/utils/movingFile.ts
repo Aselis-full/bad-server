@@ -1,21 +1,26 @@
-import { existsSync, mkdirSync, rename } from 'fs'
-import { basename, join } from 'path'
+import { mkdir, rename, unlink } from 'fs/promises'
+import { basename, join, resolve } from 'path'
+import BadRequestError from '../errors/bad-request-error'
 
-function movingFile(imagePath: string, from: string, to: string) {
-    const fileName = basename(imagePath)
-    const imagePathTemp = join(from, fileName)
-    const imagePathPermanent = join(to, fileName)
+const directory = resolve('src/public/images')
+const generatedImage = /^\/images\/[a-f0-9-]{36}\.png$/
 
-    mkdirSync(to, { recursive: true })
-    if (!existsSync(imagePathTemp)) {
-        throw new Error('Ошибка при сохранении файла')
+export default async function movingFile(imagePath: string) {
+    if (!generatedImage.test(imagePath))
+        throw new BadRequestError('Неверное имя изображения')
+    const name = basename(imagePath)
+    await mkdir(directory, { recursive: true })
+    try {
+        await rename(resolve('src/public/temp', name), join(directory, name))
+    } catch {
+        throw new BadRequestError('Изображение не найдено')
     }
-
-    rename(imagePathTemp, imagePathPermanent, (err) => {
-        if (err) {
-            throw new Error('Ошибка при сохранении файла')
-        }
-    })
 }
 
-export default movingFile
+export async function removeImage(imagePath: string) {
+    if (generatedImage.test(imagePath)) {
+        await unlink(join(directory, basename(imagePath))).catch(
+            () => undefined
+        )
+    }
+}

@@ -1,5 +1,7 @@
+import sanitizeHtml from 'sanitize-html'
 import { NextFunction, Request, Response } from 'express'
-import { FilterQuery, Error as MongooseError, Types } from 'mongoose'
+import { Error as MongooseError, Types } from 'mongoose'
+import escapeRegExp from '../utils/escapeRegExp'
 import BadRequestError from '../errors/bad-request-error'
 import NotFoundError from '../errors/not-found-error'
 import Order, { IOrder } from '../models/order'
@@ -28,16 +30,13 @@ export const getOrders = async (
             search,
         } = req.query
 
-        const filters: FilterQuery<Partial<IOrder>> = {}
+        const filters: {
+            status?: string
+            createdAt?: { $gte?: Date; $lte?: Date }
+            totalAmount?: { $gte?: number; $lte?: number }
+        } = {}
 
-        if (status) {
-            if (typeof status === 'object') {
-                Object.assign(filters, status)
-            }
-            if (typeof status === 'string') {
-                filters.status = status
-            }
-        }
+        if (typeof status === 'string' && status) filters.status = status
 
         if (totalAmountFrom) {
             filters.totalAmount = {
@@ -67,7 +66,7 @@ export const getOrders = async (
             }
         }
 
-        const aggregatePipeline: any[] = [
+        const aggregatePipeline: import('mongoose').PipelineStage[] = [
             { $match: filters },
             {
                 $lookup: {
@@ -86,14 +85,16 @@ export const getOrders = async (
                 },
             },
             { $unwind: '$customer' },
-            { $unwind: '$products' },
+            { $project: { 'customer.password': 0, 'customer.tokens': 0 } },
         ]
 
         if (search) {
-            const searchRegex = new RegExp(search as string, 'i')
+            const searchRegex = new RegExp(escapeRegExp(search as string), 'i')
             const searchNumber = Number(search)
 
-            const searchConditions: any[] = [{ 'products.title': searchRegex }]
+            const searchConditions: Record<string, RegExp | number>[] = [
+                { 'products.title': searchRegex },
+            ]
 
             if (!Number.isNaN(searchNumber)) {
                 searchConditions.push({ orderNumber: searchNumber })
@@ -104,35 +105,26 @@ export const getOrders = async (
                     $or: searchConditions,
                 },
             })
-
-            filters.$or = searchConditions
         }
 
-        const sort: { [key: string]: any } = {}
+        const sort: Record<string, 1 | -1> = {}
 
         if (sortField && sortOrder) {
             sort[sortField as string] = sortOrder === 'desc' ? -1 : 1
         }
 
+        const counts = await Order.aggregate<{ total: number }>([
+            ...aggregatePipeline,
+            { $count: 'total' },
+        ])
         aggregatePipeline.push(
             { $sort: sort },
             { $skip: (Number(page) - 1) * Number(limit) },
-            { $limit: Number(limit) },
-            {
-                $group: {
-                    _id: '$_id',
-                    orderNumber: { $first: '$orderNumber' },
-                    status: { $first: '$status' },
-                    totalAmount: { $first: '$totalAmount' },
-                    products: { $push: '$products' },
-                    customer: { $first: '$customer' },
-                    createdAt: { $first: '$createdAt' },
-                },
-            }
+            { $limit: Number(limit) }
         )
 
         const orders = await Order.aggregate(aggregatePipeline)
-        const totalOrders = await Order.countDocuments(filters)
+        const totalOrders = counts[0]?.total ?? 0
         const totalPages = Math.ceil(totalOrders / Number(limit))
 
         res.status(200).json({
@@ -185,7 +177,7 @@ export const getOrdersCurrentUser = async (
 
         if (search) {
             // если не экранировать то получаем Invalid regular expression: /+1/i: Nothing to repeat
-            const searchRegex = new RegExp(search as string, 'i')
+            const searchRegex = new RegExp(escapeRegExp(search as string), 'i')
             const searchNumber = Number(search)
             const products = await Product.find({ title: searchRegex })
             const productIds = products.map((product) => product._id)
@@ -231,7 +223,7 @@ export const getOrderByNumber = async (
 ) => {
     try {
         const order = await Order.findOne({
-            orderNumber: req.params.orderNumber,
+            orderNumber: Number(req.params.orderNumber),
         })
             .populate(['customer', 'products'])
             .orFail(
@@ -257,7 +249,8 @@ export const getOrderCurrentUserByNumber = async (
     const userId = res.locals.user._id
     try {
         const order = await Order.findOne({
-            orderNumber: req.params.orderNumber,
+            customer: userId,
+            orderNumber: Number(req.params.orderNumber),
         })
             .populate(['customer', 'products'])
             .orFail(
@@ -266,12 +259,6 @@ export const getOrderCurrentUserByNumber = async (
                         'Заказ по заданному id отсутствует в базе'
                     )
             )
-        if (!order.customer._id.equals(userId)) {
-            // Если нет доступа не возвращаем 403, а отдаем 404
-            return next(
-                new NotFoundError('Заказ по заданному id отсутствует в базе')
-            )
-        }
         return res.status(200).json(order)
     } catch (error) {
         if (error instanceof MongooseError.CastError) {
@@ -289,7 +276,9 @@ export const createOrder = async (
 ) => {
     try {
         const basket: IProduct[] = []
-        const products = await Product.find<IProduct>({})
+        const products = await Product.find<IProduct>({
+            _id: { $in: req.body.items },
+        })
         const userId = res.locals.user._id
         const { address, payment, phone, total, email, items, comment } =
             req.body
@@ -315,7 +304,12 @@ export const createOrder = async (
             payment,
             phone,
             email,
-            comment,
+            comment: sanitizeHtml(comment || '', {
+                allowedTags: ['a', 'br', 'div', 'p', 'b', 'strong', 'i', 'em'],
+                allowedAttributes: { a: ['href'] },
+                allowedSchemes: ['https', 'http'],
+                allowProtocolRelative: false,
+            }),
             customer: userId,
             deliveryAddress: address,
         })
@@ -340,9 +334,9 @@ export const updateOrder = async (
     try {
         const { status } = req.body
         const updatedOrder = await Order.findOneAndUpdate(
-            { orderNumber: req.params.orderNumber },
+            { orderNumber: Number(req.params.orderNumber) },
             { status },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         )
             .orFail(
                 () =>

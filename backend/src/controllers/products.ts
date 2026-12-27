@@ -1,12 +1,11 @@
 import { NextFunction, Request, Response } from 'express'
 import { constants } from 'http2'
 import { Error as MongooseError } from 'mongoose'
-import { join } from 'path'
 import BadRequestError from '../errors/bad-request-error'
 import ConflictError from '../errors/conflict-error'
 import NotFoundError from '../errors/not-found-error'
 import Product from '../models/product'
-import movingFile from '../utils/movingFile'
+import movingFile, { removeImage } from '../utils/movingFile'
 
 // GET /product
 const getProducts = async (req: Request, res: Response, next: NextFunction) => {
@@ -19,6 +18,7 @@ const getProducts = async (req: Request, res: Response, next: NextFunction) => {
         const products = await Product.find({}, null, options)
         const totalProducts = await Product.countDocuments({})
         const totalPages = Math.ceil(totalProducts / Number(limit))
+        res.set('Cache-Control', 'public, max-age=30')
         return res.send({
             items: products,
             pagination: {
@@ -44,11 +44,7 @@ const createProduct = async (
 
         // Переносим картинку из временной папки
         if (image) {
-            movingFile(
-                image.fileName,
-                join(__dirname, `../public/${process.env.UPLOAD_PATH_TEMP}`),
-                join(__dirname, `../public/${process.env.UPLOAD_PATH}`)
-            )
+            await movingFile(image.fileName)
         }
 
         const product = await Product.create({
@@ -72,7 +68,6 @@ const createProduct = async (
     }
 }
 
-// TODO: Добавить guard admin
 // PUT /product
 const updateProduct = async (
     req: Request,
@@ -82,27 +77,23 @@ const updateProduct = async (
     try {
         const { productId } = req.params
         const { image } = req.body
+        const previous = await Product.findById(productId).orFail(
+            () => new NotFoundError('Нет товара по заданному id')
+        )
 
         // Переносим картинку из временной папки
         if (image) {
-            movingFile(
-                image.fileName,
-                join(__dirname, `../public/${process.env.UPLOAD_PATH_TEMP}`),
-                join(__dirname, `../public/${process.env.UPLOAD_PATH}`)
-            )
+            await movingFile(image.fileName)
         }
 
         const product = await Product.findByIdAndUpdate(
             productId,
             {
-                $set: {
-                    ...req.body,
-                    price: req.body.price ? req.body.price : null,
-                    image: req.body.image ? req.body.image : undefined,
-                },
+                $set: req.body,
             },
-            { runValidators: true, new: true }
+            { runValidators: true, returnDocument: 'after' }
         ).orFail(() => new NotFoundError('Нет товара по заданному id'))
+        if (image) await removeImage(previous.image.fileName)
         return res.send(product)
     } catch (error) {
         if (error instanceof MongooseError.ValidationError) {
@@ -120,7 +111,6 @@ const updateProduct = async (
     }
 }
 
-// TODO: Добавить guard admin
 // DELETE /product
 const deleteProduct = async (
     req: Request,
@@ -132,6 +122,7 @@ const deleteProduct = async (
         const product = await Product.findByIdAndDelete(productId).orFail(
             () => new NotFoundError('Нет товара по заданному id')
         )
+        await removeImage(product.image.fileName)
         return res.send(product)
     } catch (error) {
         if (error instanceof MongooseError.CastError) {

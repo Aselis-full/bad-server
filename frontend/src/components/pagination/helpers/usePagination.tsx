@@ -15,8 +15,16 @@ interface PaginationResult<_, U> {
     setLimit: (limit: number) => void
 }
 
-const usePagination = <T, U>(
-    asyncAction: AsyncThunk<T, Record<string, unknown>, any>,
+const usePagination = <T extends { pagination: { totalPages: number } }, U>(
+    asyncAction: AsyncThunk<
+        T,
+        Record<string, unknown>,
+        {
+            state: RootState
+            dispatch: import('@store/store').AppDispatch
+            extra: import('../../../utils/weblarek-api').WebLarekAPI
+        }
+    >,
     selector: (state: RootState) => U[],
     defaultLimit: number
 ): PaginationResult<T, U> => {
@@ -32,22 +40,22 @@ const usePagination = <T, U>(
 
     const limit = Number(searchParams.get('limit')) || defaultLimit
 
-    const fetchData = async (params: Record<string, any>) => {
-        const response: any = await dispatch(asyncAction(params))
-        setTotalPages(response.payload.pagination.totalPages)
-    }
-
     useEffect(() => {
         const params = Object.fromEntries(searchParams.entries())
-        fetchData({ ...params, page: currentPage, limit }).then(() => {
-            if (data.length === 0 && currentPage > 1) {
-                setPage(1)
+        const request = dispatch(
+            asyncAction({ ...params, page: currentPage, limit })
+        )
+        request.then((response) => {
+            if (asyncAction.fulfilled.match(response)) {
+                setTotalPages(
+                    Math.max(1, response.payload.pagination.totalPages)
+                )
             }
         })
-    }, [currentPage, limit, searchParams])
+        return () => request.abort()
+    }, [asyncAction, dispatch, currentPage, limit, searchParams])
 
-    const updateURL = (newParams: Record<string, any>) => {
-        3
+    const updateURL = (newParams: Record<string, number>) => {
         const updatedParams = new URLSearchParams(searchParams)
         Object.entries(newParams).forEach(([key, value]) => {
             if (value !== undefined) {
