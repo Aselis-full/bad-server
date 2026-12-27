@@ -1,5 +1,7 @@
 # WebLarek. Плохой сервер
 
+https://github.com/Aselis-full/bad-server
+
 Стартер спринта 18. Для запуска нужен Docker с Compose.
 
 ## Запуск
